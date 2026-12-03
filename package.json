@@ -1,12 +1,13 @@
 {
   "name": "totonoex",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "check": "node --check extension/background.js && node --check extension/dom-signals.js && node --check extension/content.js && node --check extension/premium.js && node --check extension/post-tools.js",
     "package": "node tools/build.mjs && node tools/package.mjs",
+    "package:zip": "npm run package && node -e \"const fs=require('fs'),cp=require('child_process');const v=JSON.parse(fs.readFileSync('package.json','utf8')).version;const z='../totonoex-'+v+'.zip';fs.rmSync('dist/totonoex-'+v+'.zip',{force:true});cp.execFileSync('zip',['-rq',z,'.'],{cwd:'dist/x-direct-url-copy',stdio:'inherit'});console.log('Created dist/totonoex-'+v+'.zip');\"",
     "build": "node tools/build.mjs",
     "dev": "npm run build && node tools/dev.mjs"
   },

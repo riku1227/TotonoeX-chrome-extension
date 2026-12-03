@@ -1,0 +1,41 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "scripts": [
+    {
+      "name": "dev (Chrome起動)",
+      "command": "npm run dev",
+      "icon": "play",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "name": "build",
+      "command": "npm run build",
+      "icon": "build",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "name": "package (配布フォルダ)",
+      "command": "npm run package",
+      "icon": "build",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "name": "package:zip (ストア提出用ZIP)",
+      "command": "npm run package:zip",
+      "icon": "build",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "name": "check (構文チェック)",
+      "command": "npm run check",
+      "icon": "lint",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "name": "test",
+      "command": "npm test",
+      "icon": "test",
+      "runOnWorktreeCreate": false
+    }
+  ]
+}
