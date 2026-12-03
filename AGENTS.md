@@ -38,7 +38,7 @@ await browser.close(); // CDP 接続の切断のみ（ブラウザ本体は閉�
 
 ### 3. 拡張機能の反映とデバッグ
 - `src/` を変更したとき: `npm run build` を実行する。
-- `extension/` の content script や `manifest.json` を変更したとき: 開発用ブラウザで拡張機能を再読み込み（`chrome://extensions` または開発用ブラウザの再起動）し、X タブをリロードして確認する。
+- `extension/` の content script や `manifest.json` を変更したとき: 開発用ブラウザを再起動（`pkill -f "totonoex-dev-profile"` 後に `npm run dev`）して反映する。`chrome.runtime.reload()` は Chrome for Testing の `--load-extension` 環境で拡張機能が無効状態になることがあるため使わないこと。
 - DOM の詳細を調べる際、拡張機能の介入がない素の X の DOM を見たい場合は、拡張機能なしで別ポート起動するか、設定を一時的にオフにして比較する。
 
 ### 4. 実 X 調査時の禁止・注意事項

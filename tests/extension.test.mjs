@@ -127,13 +127,36 @@ test('実MV3拡張：直接コピーとX側操作の分離', { timeout: 120000 }
       assert.equal(await page.locator('button[aria-label="ポストを共有"]').isVisible(),true);
       await page.close();
     });
-    await t.test('SPAでホームを離れると復元し、戻ると再度置換する', async () => {
+    await t.test('SPAでブックマーク・いいね・プロフィールへ移動しても直接コピーできる', async () => {
       const page=await open(); await ready(page);
-      await page.evaluate(()=>{history.pushState({},'', '/notifications');document.body.append(document.createElement('div'));});
-      await ready(page,0);
-      assert.equal(await page.locator('button[aria-label="ポストを共有"]').isVisible(),true);
-      await page.evaluate(()=>{history.pushState({},'', '/home');document.body.append(document.createElement('div'));});
-      await ready(page); await page.close();
+      for (const nextPath of ['/i/bookmarks', '/alice', '/alice/likes', '/home']) {
+        await page.evaluate(p=>{history.pushState({},'', p);document.body.append(document.createElement('div'));}, nextPath);
+        await ready(page);
+        await copyButton(page).click();
+        await page.getByRole('button',{name:'コピーしました',exact:true}).waitFor();
+        assert.equal(await clipboard(page),'https://x.com/alice/status/123');
+      }
+      await noPageEvents(page); await page.close();
+    });
+    await t.test('投稿詳細ページのメイン投稿（User-Name外に日時リンク）でも直接コピーできる', async () => {
+      const focal = `
+<article data-testid="tweet">
+  <div data-testid="User-Name"><span>Alice</span></div>
+  <div role="link"><div data-testid="User-Name"><a href="/quoted/status/999"><time>2h</time></a></div></div>
+  <div><a href="/alice/status/123"><time>10:00 AM</time></a></div>
+  <div role="group">
+    <button data-testid="reply">reply</button>
+    <button data-testid="retweet" aria-haspopup="menu">repost</button>
+    <div><div><button aria-label="ポストを共有" aria-haspopup="menu">share</button></div></div>
+  </div>
+</article>`;
+      const page=await open(focal);
+      await page.evaluate(()=>{history.pushState({},'', '/alice/status/123');document.body.append(document.createElement('div'));});
+      await ready(page);
+      await copyButton(page).click();
+      await page.getByRole('button',{name:'コピーしました',exact:true}).waitFor();
+      assert.equal(await clipboard(page),'https://x.com/alice/status/123');
+      await noPageEvents(page); await page.close();
     });
     await t.test('ページJSの合成クリックやキー入力でクリップボードを変更しない', async () => {
       const page=await open(); await ready(page);

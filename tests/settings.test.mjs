@@ -141,7 +141,7 @@ test('設定と画像の初期選択', {timeout:120000}, async t=>{
       await popup.waitForFunction(async()=> (await chrome.storage.local.get('directCopy')).directCopy===false);
       assert.equal(await images.getAttribute('aria-checked'),'true');
       await popup.reload();assert.equal(await popup.getByRole('checkbox',{name:/共有をURLコピーに/}).getAttribute('aria-checked'),'false');
-      assert.match(await copy.textContent(),/ホームの共有ボタンをURLを直接コピーするボタンに差し替えます。/);
+      assert.match(await copy.textContent(),/ポストの共有ボタンをURLを直接コピーするボタンに差し替えます。/);
       assert.match(await images.textContent(),/メディアタブを開いた時デフォルトで画像が選択されるようになります。/);
       assert.equal(await popup.getByRole('button',{name:'使い方',exact:true}).count(),0);
     });

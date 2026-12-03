@@ -24,7 +24,7 @@
     "message": "Copy URL instead of Share"
   },
   "directCopyDescription": {
-    "message": "Replace Share on Home with a button that copies the post URL."
+    "message": "Replace Share on posts with a button that copies the post URL."
   },
   "imagesFirstTitle": {
     "message": "Default to images"

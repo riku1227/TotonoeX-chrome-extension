@@ -24,7 +24,7 @@
     "message": "共有をURLコピーに"
   },
   "directCopyDescription": {
-    "message": "ホームの共有ボタンをURLを直接コピーするボタンに差し替えます。"
+    "message": "ポストの共有ボタンをURLを直接コピーするボタンに差し替えます。"
   },
   "imagesFirstTitle": {
     "message": "メディアの既定を画像に"

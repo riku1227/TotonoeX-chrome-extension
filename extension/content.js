@@ -117,19 +117,30 @@
   window.addEventListener('pointerdown', respectMediaInteraction, true);
   window.addEventListener('keydown', respectMediaInteraction, true);
 
-  function postUrl(article) {
-    const header = article.querySelector('[data-testid="User-Name"]');
-    if (!header) return null;
-    const links = [...header.querySelectorAll('a[href]')].filter(a => a.querySelector('time'));
-    if (links.length !== 1) return null;
+  function normalizePostUrl(href) {
     try {
-      const url = new URL(links[0].getAttribute('href'), location.origin);
+      const url = new URL(href, location.origin);
       if (url.origin !== 'https://x.com' || url.username || url.password) return null;
       if (!/^\/[A-Za-z0-9_]{1,15}\/status\/[0-9]+$/.test(url.pathname)) return null;
       return `https://x.com${url.pathname}`;
     } catch {
       return null;
     }
+  }
+
+  function postUrl(article) {
+    const header = article.querySelector('[data-testid="User-Name"]');
+    if (!header) return null;
+    const links = [...header.querySelectorAll('a[href]')].filter(a => a.querySelector('time'));
+    if (links.length === 1) return normalizePostUrl(links[0].getAttribute('href'));
+    if (links.length > 1) return null;
+    // 投稿詳細画面のメイン投稿は日時リンクがUser-Nameの外にある。現在ページの投稿URLと一致する1件だけ採用する。
+    const pagePostUrl = normalizePostUrl(location.pathname);
+    if (!pagePostUrl) return null;
+    const focalLinks = [...article.querySelectorAll('a[href]')].filter(a =>
+      a.querySelector('time') && a.closest(ARTICLE) === article && !a.closest('[data-testid="User-Name"]') &&
+      normalizePostUrl(a.getAttribute('href')) === pagePostUrl);
+    return focalLinks.length === 1 ? pagePostUrl : null;
   }
 
   function shareButton(article) {
@@ -145,7 +156,7 @@
   }
 
   function supported() {
-    return settingsReady && settings.directCopy && location.origin === 'https://x.com' && location.pathname === '/home';
+    return settingsReady && settings.directCopy && location.origin === 'https://x.com';
   }
 
   function showState(state, label, kind) {
