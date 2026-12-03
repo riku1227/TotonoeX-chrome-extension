@@ -26,6 +26,12 @@
   "directCopyDescription": {
     "message": "Replace Share on posts with a button that copies the post URL."
   },
+  "batchDownloadTitle": {
+    "message": "Download all images"
+  },
+  "batchDownloadDescription": {
+    "message": "Add a button at the top right of image posts to save all images at once."
+  },
   "imagesFirstTitle": {
     "message": "Default to images"
   },
@@ -70,5 +76,14 @@
   },
   "copyError": {
     "message": "Couldn't copy. Please try again."
+  },
+  "downloadIdle": {
+    "message": "Download all images"
+  },
+  "downloadSuccess": {
+    "message": "Download started"
+  },
+  "downloadError": {
+    "message": "Couldn't download. Please try again."
   }
 }

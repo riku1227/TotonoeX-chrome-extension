@@ -46,7 +46,7 @@ for(const browserLanguage of ['ja','en'])test(`${browserLanguage}の実action po
   const shot=await request('Page.captureScreenshot');
   await writeFile(output+'/settings.png',Buffer.from(shot.data,'base64'));
   assert.ok(metrics.width>=360&&metrics.width<=400,`実ポップアップの横幅: ${metrics.width}px`);
-  assert.equal(metrics.rows.length,5);
+  assert.equal(metrics.rows.length,6);
   assert.ok(metrics.height<=600,`ポップアップのウィンドウの高さ: ${metrics.height}px`);
   for(const row of metrics.rows){
    assert.ok(row.width>=280,'設定の説明が極端に折り返されない');

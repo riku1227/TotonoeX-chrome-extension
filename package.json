@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check extension/dom-signals.js && node --check extension/content.js && node --check extension/premium.js && node --check extension/post-tools.js",
+    "check": "node --check extension/background.js && node --check extension/dom-signals.js && node --check extension/content.js && node --check extension/premium.js && node --check extension/post-tools.js",
     "package": "node tools/build.mjs && node tools/package.mjs",
     "build": "node tools/build.mjs",
     "dev": "npm run build && node tools/dev.mjs"

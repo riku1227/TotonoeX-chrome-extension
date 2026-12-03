@@ -26,6 +26,12 @@
   "directCopyDescription": {
     "message": "ポストの共有ボタンをURLを直接コピーするボタンに差し替えます。"
   },
+  "batchDownloadTitle": {
+    "message": "画像を一括ダウンロード"
+  },
+  "batchDownloadDescription": {
+    "message": "画像付きポストの右上に、すべての画像をまとめて保存するボタンを追加します。"
+  },
   "imagesFirstTitle": {
     "message": "メディアの既定を画像に"
   },
@@ -70,5 +76,14 @@
   },
   "copyError": {
     "message": "コピーできませんでした。もう一度お試しください"
+  },
+  "downloadIdle": {
+    "message": "画像をすべてダウンロード"
+  },
+  "downloadSuccess": {
+    "message": "ダウンロードを開始しました"
+  },
+  "downloadError": {
+    "message": "ダウンロードできませんでした。もう一度お試しください"
   }
 }

@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Page, Columns, Card, List, CheckRow, Notice, Button, Text, Section, Stack } from './kit';
 import { t, uiLocale } from './i18n';
 
-type Settings = {directCopy: boolean; imagesFirst: boolean; hidePremium: boolean; hideGrokExplain: boolean; hideImageEdit: boolean};
-const defaults: Settings = {directCopy: true, imagesFirst: true, hidePremium: true, hideGrokExplain: true, hideImageEdit: true};
+type Settings = {directCopy: boolean; batchDownload: boolean; imagesFirst: boolean; hidePremium: boolean; hideGrokExplain: boolean; hideImageEdit: boolean};
+const defaults: Settings = {directCopy: true, batchDownload: true, imagesFirst: true, hidePremium: true, hideGrokExplain: true, hideImageEdit: true};
 const normalize = (values: Partial<Settings>): Settings => ({
   directCopy: typeof values.directCopy === 'boolean' ? values.directCopy : true,
+  batchDownload: typeof values.batchDownload === 'boolean' ? values.batchDownload : true,
   imagesFirst: typeof values.imagesFirst === 'boolean' ? values.imagesFirst : true,
   hidePremium: typeof values.hidePremium === 'boolean' ? values.hidePremium : true,
   hideGrokExplain: typeof values.hideGrokExplain === 'boolean' ? values.hideGrokExplain : true,
@@ -62,7 +63,7 @@ export function App() {
   const row = (key: keyof Settings) =>
     <CheckRow key={key} title={t(`${key}Title`)} meta={t(`${key}Description`)} checked={settings[key]} onChange={next => void change(key, next)} />;
   const rows: Record<Category, ReactNode[]> = {
-    basic: [row('directCopy'), row('imagesFirst')],
+    basic: [row('directCopy'), row('batchDownload'), row('imagesFirst')],
     grok: [row('hideGrokExplain'), row('hideImageEdit')],
     premium: [row('hidePremium')],
   };

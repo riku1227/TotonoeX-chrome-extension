@@ -3,12 +3,14 @@
 
   const uiLocale = chrome.i18n.getMessage('uiLocale');
   const copyText = {idle: chrome.i18n.getMessage('copyIdle'), success: chrome.i18n.getMessage('copySuccess'), error: chrome.i18n.getMessage('copyError')};
+  const downloadText = {idle: chrome.i18n.getMessage('downloadIdle'), success: chrome.i18n.getMessage('downloadSuccess'), error: chrome.i18n.getMessage('downloadError')};
   const ARTICLE = 'article[data-testid="tweet"]';
   const states = new Set();
+  const downloadStates = new Set();
   const byHost = new WeakMap();
   let scheduled = false;
-  const defaults = {directCopy: true, imagesFirst: true, hidePremium: true, hideGrokExplain: true, hideImageEdit: true};
-  let settings = {directCopy: false, imagesFirst: false, hidePremium: false, hideGrokExplain: false, hideImageEdit: false};
+  const defaults = {directCopy: true, batchDownload: true, imagesFirst: true, hidePremium: true, hideGrokExplain: true, hideImageEdit: true};
+  let settings = {directCopy: false, batchDownload: false, imagesFirst: false, hidePremium: false, hideGrokExplain: false, hideImageEdit: false};
   let settingsReady = false;
   // 初期URLの明示指定は、設定読込み中に動画へ戻した場合も尊重する。
   let lastMediaPath = new URL(location.href).searchParams.has('filter') ? location.pathname : null;
@@ -159,6 +161,53 @@
     return settingsReady && settings.directCopy && location.origin === 'https://x.com';
   }
 
+  function downloadSupported() {
+    return settingsReady && settings.batchDownload && location.origin === 'https://x.com';
+  }
+
+  function inQuoteCard(element, article) {
+    for (let node = element.parentElement; node && node !== article; node = node.parentElement) {
+      if (node.getAttribute('role') === 'link' && node.querySelector('[data-testid="User-Name"]')) return true;
+    }
+    return false;
+  }
+
+  function caretButton(article) {
+    const carets = [...article.querySelectorAll('[data-testid="caret"]')].filter(caret =>
+      caret.closest(ARTICLE) === article && !inQuoteCard(caret, article));
+    return carets.length === 1 ? carets[0] : null;
+  }
+
+  function postImages(article) {
+    const raw = [];
+    const seen = new Set();
+    for (const img of article.querySelectorAll('[data-testid="tweetPhoto"] img[src]')) {
+      if (img.closest(ARTICLE) !== article || inQuoteCard(img, article) || img.closest('[data-testid="videoPlayer"]')) continue;
+      try {
+        const url = new URL(img.getAttribute('src'), location.origin);
+        if (url.protocol !== 'https:' || url.hostname !== 'pbs.twimg.com' || url.username || url.password) continue;
+        const match = /^\/media\/([A-Za-z0-9_-]+)(?:\.([A-Za-z0-9]+))?$/.exec(url.pathname);
+        if (!match) continue;
+        const mediaId = match[1];
+        const rawExt = url.searchParams.get('format') || match[2] || 'jpg';
+        const ext = /^[a-z0-9]{2,5}$/i.test(rawExt) ? rawExt.toLowerCase() : 'jpg';
+        url.searchParams.set('name', 'orig');
+        if (seen.has(url.href)) continue;
+        seen.add(url.href);
+        raw.push({url: url.href, mediaId, ext});
+      } catch {
+        continue;
+      }
+    }
+    if (!raw.length) return [];
+    const status = postUrl(article);
+    const statusMatch = status ? /^https:\/\/x\.com\/([A-Za-z0-9_]{1,15})\/status\/([0-9]+)$/.exec(status) : null;
+    return raw.map((item, index) => ({
+      url: item.url,
+      filename: statusMatch ? `${statusMatch[1]}_${statusMatch[2]}_${index + 1}.${item.ext}` : `${item.mediaId}.${item.ext}`,
+    }));
+  }
+
   function showState(state, label, kind) {
     state.button.setAttribute('aria-label', label);
     state.button.title = label;
@@ -192,6 +241,31 @@
     }
   }
 
+  async function downloadAll(state) {
+    if (state.busy) return;
+    clearTimeout(state.resetTimer);
+    const items = downloadSupported() && state.host.isConnected && state.caret.isConnected &&
+      caretButton(state.article) === state.caret ? postImages(state.article) : [];
+    if (!items.length) {
+      showState(state, downloadText.error, 'error');
+      schedule();
+      return;
+    }
+    state.busy = true;
+    state.button.disabled = true;
+    try {
+      const result = await chrome.runtime.sendMessage({type: 'downloadImages', items});
+      if (result?.ok) showState(state, downloadText.success, 'success');
+      else showState(state, downloadText.error, 'error');
+    } catch {
+      showState(state, downloadText.error, 'error');
+    } finally {
+      state.busy = false;
+      state.button.disabled = false;
+      state.resetTimer = setTimeout(() => showState(state, downloadText.idle, 'idle'), 2000);
+    }
+  }
+
   // Reactのroot captureより手前で、独自ボタンの操作だけを処理する。
   // このリスナーより先に登録されたwindow captureの計測までは保証しない。
   function handleEvent(event) {
@@ -205,11 +279,11 @@
     }
     if (event.type === 'click') {
       event.preventDefault();
-      if (event.button === 0) void copy(state);
+      if (event.button === 0) void state.activate(state);
     } else if (event.type === 'keydown' || event.type === 'keyup') {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        if (event.type === 'keydown' && !event.repeat) void copy(state);
+        if (event.type === 'keydown' && !event.repeat) void state.activate(state);
       }
     } else if (event.type === 'auxclick' || event.type === 'dblclick' || event.type === 'contextmenu') {
       event.preventDefault();
@@ -251,7 +325,7 @@
       <svg class="error" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v8m0 3v1"/></svg>
     </button><span class="live" role="status" aria-live="polite"></span>`;
     const state = {article, original, host, button: shadow.querySelector('button'),
-      live: shadow.querySelector('.live'), busy: false, resetTimer: null,
+      live: shadow.querySelector('.live'), busy: false, resetTimer: null, activate: copy,
       oldDisplay: original.style.getPropertyValue('display'),
       oldPriority: original.style.getPropertyPriority('display')};
     showState(state, copyText.idle, 'idle');
@@ -274,6 +348,49 @@
     states.delete(state);
   }
 
+  function mountDownload(article, caret) {
+    const host = document.createElement('span');
+    host.setAttribute('data-x-batch-download', '');
+    host.lang = uiLocale;
+    host.style.cssText = 'display:inline-flex!important;align-items:center!important;vertical-align:middle!important;';
+    host.style.color = getComputedStyle(caret.querySelector('svg') || caret).color;
+    const shadow = host.attachShadow({mode: 'open'});
+    // 固定のUIのみ。投稿本文やURLをHTMLへ展開しない。
+    shadow.innerHTML = `<style>
+      :host{font:inherit;color:inherit}
+      button{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;
+        box-sizing:border-box;padding:7px;border:0;border-radius:50%;background:transparent;
+        color:inherit;cursor:pointer;touch-action:manipulation}
+      button:hover{color:#1d9bf0;background:rgba(29,155,240,.12)}
+      button:focus-visible{outline:2px solid #1d9bf0;outline-offset:2px}
+      button:disabled{cursor:wait;opacity:.6}
+      svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+      .success,.error{display:none}
+      button[data-state="success"]{color:#00a36c}
+      button[data-state="error"]{color:#f45d6e}
+      button[data-state="success"] .download,button[data-state="error"] .download{display:none}
+      button[data-state="success"] .success,button[data-state="error"] .error{display:block}
+      .live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    </style><button type="button" data-state="idle">
+      <svg class="download" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>
+      <svg class="success" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+      <svg class="error" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v8m0 3v1"/></svg>
+    </button><span class="live" role="status" aria-live="polite"></span>`;
+    const state = {article, caret, host, button: shadow.querySelector('button'),
+      live: shadow.querySelector('.live'), busy: false, resetTimer: null, activate: downloadAll};
+    showState(state, downloadText.idle, 'idle');
+    byHost.set(host, state);
+    downloadStates.add(state);
+    caret.before(host);
+  }
+
+  function unmountDownload(state) {
+    clearTimeout(state.resetTimer);
+    state.host.remove();
+    byHost.delete(state.host);
+    downloadStates.delete(state);
+  }
+
   function sync() {
     scheduled = false;
     if (settingsReady) {
@@ -288,17 +405,33 @@
         unmount(state);
       }
     }
-    if (!active) return;
-    const existing = new Set([...states].map(state => state.original));
-    for (const article of document.querySelectorAll(ARTICLE)) {
-      if (!postUrl(article)) continue;
-      const original = shareButton(article);
-      if (original && !existing.has(original)) mount(article, original);
+    if (active) {
+      const existing = new Set([...states].map(state => state.original));
+      for (const article of document.querySelectorAll(ARTICLE)) {
+        if (!postUrl(article)) continue;
+        const original = shareButton(article);
+        if (original && !existing.has(original)) mount(article, original);
+      }
+      for (const state of states) {
+        if (state.original.style.getPropertyValue('display') !== 'none' ||
+          state.original.style.getPropertyPriority('display') !== 'important') {
+          state.original.style.setProperty('display', 'none', 'important');
+        }
+      }
     }
-    for (const state of states) {
-      if (state.original.style.getPropertyValue('display') !== 'none' ||
-        state.original.style.getPropertyPriority('display') !== 'important') {
-        state.original.style.setProperty('display', 'none', 'important');
+    const dlActive = downloadSupported();
+    for (const state of downloadStates) {
+      if (!dlActive || !state.article.isConnected || !state.caret.isConnected || !state.host.isConnected ||
+        !postImages(state.article).length || caretButton(state.article) !== state.caret) {
+        unmountDownload(state);
+      }
+    }
+    if (dlActive) {
+      const existingCarets = new Set([...downloadStates].map(state => state.caret));
+      for (const article of document.querySelectorAll(ARTICLE)) {
+        if (!postImages(article).length) continue;
+        const caret = caretButton(article);
+        if (caret && !existingCarets.has(caret)) mountDownload(article, caret);
       }
     }
   }
@@ -319,7 +452,7 @@
     }
     schedule();
   }).observe(document, {subtree: true, childList: true, characterData: true,
-    attributes: true, attributeFilter: ['href', 'role', 'title', 'aria-label', 'aria-haspopup', 'aria-selected', 'aria-expanded', 'data-testid', 'style', 'd', 'viewBox']});
+    attributes: true, attributeFilter: ['href', 'src', 'role', 'title', 'aria-label', 'aria-haspopup', 'aria-selected', 'aria-expanded', 'data-testid', 'style', 'd', 'viewBox']});
   window.addEventListener('popstate', schedule);
   window.addEventListener('pageshow', schedule);
   // pushStateだけで遷移する画面も、DOMの更新を待たず検知する。

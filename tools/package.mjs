@@ -11,6 +11,7 @@ if (manifest.version !== pkg.version) throw new Error('Version mismatch');
 await mkdir(output, {recursive:true});
 for (const [source, target] of [
   ['extension/manifest.json','manifest.json'],
+  ['extension/background.js','background.js'],
   ['extension/dom-signals.js','dom-signals.js'],
   ['extension/content.js','content.js'],
   ['extension/premium.js','premium.js'],
