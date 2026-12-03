@@ -28,6 +28,17 @@
     element.dispatchEvent(event);
   }
 
+  function findImageMenuItem(items) {
+    const checked = items.filter(item => xTweakDomSignals.icon(item, 'check'));
+    const plain = items.filter(item => !item.querySelector('svg'));
+    if (checked.length !== 1 || plain.length !== items.length - 1) return null;
+    // 2択（動画・画像）: チェックのない項目が画像。
+    if (items.length === 2) return plain[0];
+    // 3択（動画・画像・ライブストリーミング）: 先頭の動画が選択中で、2番目が画像。
+    if (items.length === 3 && checked[0] === items[0]) return items[1];
+    return null;
+  }
+
   function finishMediaAttempt(close = false, restoreFocus = true) {
     const attempt = mediaAttempt;
     if (!attempt) return;
@@ -37,8 +48,17 @@
       if (attempt.visibility) attempt.menu.style.setProperty('visibility', attempt.visibility, attempt.priority);
       else attempt.menu.style.removeProperty('visibility');
     }
-    if (close && location.pathname === attempt.path && attempt.tab.isConnected &&
-      attempt.tab.getAttribute('aria-expanded') === 'true') activateMediaControl(attempt.tab);
+    const openMenus = [...document.querySelectorAll('[role="menu"]')].filter(menu => !attempt.previousMenus.has(menu));
+    if (close && location.pathname === attempt.path) {
+      if (attempt.tab.isConnected && attempt.tab.getAttribute('aria-expanded') === 'true') {
+        activateMediaControl(attempt.tab);
+      }
+      for (const menu of openMenus) {
+        if (menu.isConnected) {
+          menu.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true}));
+        }
+      }
+    }
     const focused = document.activeElement;
     if (restoreFocus && attempt.focus?.isConnected && attempt.focus !== document.body &&
       (focused === document.body || focused === attempt.tab || attempt.menu?.contains(focused))) {
@@ -58,19 +78,17 @@
     if (mediaAttempt) {
       if (mediaAttempt.selecting) return;
       const menus = [...document.querySelectorAll('[role="menu"]')].filter(menu => !mediaAttempt.previousMenus.has(menu));
-      const candidates = menus.map(menu => ({menu, items: [...menu.querySelectorAll('[role="menuitem"]')]}))
-        .filter(({items}) => items.length === 2 && items.filter(item => xTweakDomSignals.icon(item, 'check')).length === 1 &&
-          items.filter(item => !item.querySelector('svg')).length === 1);
+      const candidates = menus.map(menu => ({menu, target: findImageMenuItem([...menu.querySelectorAll('[role="menuitem"]')])}))
+        .filter(({target}) => target);
       if (candidates.length !== 1) return;
-      const {menu, items} = candidates[0];
+      const {menu, target} = candidates[0];
       mediaAttempt.menu = menu;
       mediaAttempt.visibility = menu.style.getPropertyValue('visibility');
       mediaAttempt.priority = menu.style.getPropertyPriority('visibility');
       // 自動で開いたメニューだけ、次の描画前に隠して選ぶ。
       menu.style.setProperty('visibility', 'hidden', 'important');
       mediaAttempt.selecting = true;
-      // filterなしの動画表示から開いた2択。チェックのない項目が画像。
-      activateMediaControl(items.find(item => !item.querySelector('svg')));
+      activateMediaControl(target);
       schedule();
       return;
     }

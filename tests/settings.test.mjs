@@ -28,13 +28,15 @@ function renderMedia(){
   e.preventDefault();
   if(tab.getAttribute('aria-expanded')==='true'){root.querySelector('[role="menu"]')?.remove();tab.setAttribute('aria-expanded','false');return;}
   const menu=document.createElement('div');menu.setAttribute('role','menu');
-  for(const label of (new URL(location.href).searchParams.has('reverse')?['画像','動画']:['動画','画像'])){
-   const item=document.createElement('div');item.setAttribute('role','menuitem');item.tabIndex=0;item.textContent=new URL(location.href).searchParams.has('foreign')?'表示名に依存しない':label;if((new URL(location.href).searchParams.get('filter')==='photo'?'画像':'動画')===label)item.insertAdjacentHTML('beforeend',${JSON.stringify(checkSvg)});
-   if(new URL(location.href).searchParams.has('nocheck'))item.querySelector('svg')?.remove();
-   item.onclick=()=>{const url=new URL(location.href);if(label==='画像'){url.searchParams.set('filter','photo');window.imageSelections++;}else url.searchParams.delete('filter');history.replaceState({},'',url.href);renderMedia();};
+  const params=new URL(location.href).searchParams;
+  const labels=params.has('live')?(params.has('reverse')?['画像','動画','ライブストリーミング']:['動画','画像','ライブストリーミング']):(params.has('reverse')?['画像','動画']:['動画','画像']);
+  for(const label of labels){
+   const item=document.createElement('div');item.setAttribute('role','menuitem');item.tabIndex=0;item.textContent=params.has('foreign')?'表示名に依存しない':label;if((params.get('filter')==='photo'?'画像':'動画')===label)item.insertAdjacentHTML('beforeend',${JSON.stringify(checkSvg)});
+   if(params.has('nocheck'))item.querySelector('svg')?.remove();
+   item.onclick=()=>{const url=new URL(location.href);if(label==='画像'){url.searchParams.set('filter','photo');window.imageSelections++;}else if(label==='ライブストリーミング'){url.searchParams.set('filter','live');}else url.searchParams.delete('filter');history.replaceState({},'',url.href);renderMedia();};
    menu.append(item);
   }
-  if(new URL(location.href).searchParams.has('extra')){const item=document.createElement('div');item.setAttribute('role','menuitem');item.textContent='Unknown option';menu.append(item);}
+  if(params.has('extra')){const item=document.createElement('div');item.setAttribute('role','menuitem');item.textContent='Unknown option';menu.append(item);}
   tab.setAttribute('aria-expanded','true');
   if(new URL(location.href).searchParams.has('slowmenu'))window.releaseMediaMenu=()=>{if(tab.isConnected&&tab.getAttribute('aria-expanded')==='true')root.append(menu);};else root.append(menu);
  };
@@ -83,8 +85,20 @@ test('設定と画像の初期選択', {timeout:120000}, async t=>{
       await page.waitForURL('**/media?foreign=1&reverse=1&filter=photo',{timeout:3000});
       assert.equal(documents-before,1);assert.equal(await page.evaluate(()=>window.imageSelections),1);
     });
-    await t.test('チェックがないメニューや項目が増えたメニューは自動操作しない',async()=>{
-      for(const query of ['nocheck=1','extra=1']){
+    await t.test('3択メニュー（動画・画像・ライブストリーミング）でも画像を選びポップアップを残さない',async()=>{
+      await prefs({imagesFirst:true});
+      for(const query of ['live=1','live=1&foreign=1']){
+        const before=documents;
+        await page.goto('https://x.com/alice/media?'+query);
+        await page.waitForURL(`**/media?${query}&filter=photo`,{timeout:3000});
+        assert.equal(documents-before,1);
+        assert.equal(await page.evaluate(()=>window.imageSelections),1);
+        assert.equal(await page.evaluate(()=>window.visibleMenuFrames),0);
+        assert.equal(await page.locator('[role="menu"]').count(),0);
+      }
+    });
+    await t.test('チェックがないメニューや未知構成のメニューは自動操作しない',async()=>{
+      for(const query of ['nocheck=1','live=1&reverse=1','live=1&extra=1']){
         await page.goto('https://x.com/alice/media?'+query);await page.waitForTimeout(180);
         assert.equal(await page.evaluate(()=>window.imageSelections),0);
         assert.equal(new URL(page.url()).search,'?'+query);
