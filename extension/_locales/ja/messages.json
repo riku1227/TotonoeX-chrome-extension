@@ -44,6 +44,29 @@
   "imagesFirstDescription": {
     "message": "メディアタブを開いた時デフォルトで画像が選択されるようになります。"
   },
+  "imageCountTitle": {
+    "message": "画像の枚数を表示"
+  },
+  "imageCountDescription": {
+    "message": "画像付きポストの日時の右側に、画像の総枚数（例: ・8枚）を表示します。"
+  },
+  "imageCountSingle": {
+    "message": "・1枚"
+  },
+  "imageCountLabel": {
+    "message": "・$COUNT$枚",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "imageBadgeTitle": {
+    "message": "画像に連番バッジを表示"
+  },
+  "imageBadgeDescription": {
+    "message": "複数枚の画像があるポストで、各画像の右上に何枚目かを示すバッジ（例: 1/8）を表示します。"
+  },
   "hideGrokExplainTitle": {
     "message": "ポストのGrokボタンを隠す"
   },

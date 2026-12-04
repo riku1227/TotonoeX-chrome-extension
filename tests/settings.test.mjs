@@ -145,20 +145,20 @@ test('設定と画像の初期選択', {timeout:120000}, async t=>{
       assert.match(await images.textContent(),/メディアタブを開いた時デフォルトで画像が選択されるようになります。/);
       assert.equal(await popup.getByRole('button',{name:'使い方',exact:true}).count(),0);
     });
-    await t.test('3カテゴリを見出しで区切り、7設定を同じ一覧で保存できる',async()=>{
-      await prefs({directCopy:false,batchDownload:true,videoDownload:true,imagesFirst:true,hideGrokExplain:true,hideImageEdit:true,hidePremium:false});
+    await t.test('3カテゴリを見出しで区切り、9設定を同じ一覧で保存できる',async()=>{
+      await prefs({directCopy:false,batchDownload:true,videoDownload:true,imagesFirst:true,imageCount:true,imageBadge:true,hideGrokExplain:true,hideImageEdit:true,hidePremium:false});
       await popup.reload();
       await popup.getByRole('checkbox').first().waitFor();
       assert.equal(await popup.getByRole('tab').count(),0);
       assert.deepEqual(await popup.getByRole('heading',{level:2}).allTextContents(),['基本','Grok','プレミアム']);
-      assert.equal(await popup.getByRole('checkbox').count(),7);
+      assert.equal(await popup.getByRole('checkbox').count(),9);
       const image=popup.getByRole('checkbox',{name:/画像の編集ボタンを隠す/});
       await image.click();await popup.waitForFunction(async()=> (await chrome.storage.local.get('hideImageEdit')).hideImageEdit===false);
       assert.equal(await popup.getByRole('checkbox',{name:/プレミアムの案内を隠す/}).getAttribute('aria-checked'),'false');
       assert.equal(await popup.getByRole('checkbox',{name:/共有をURLコピーに/}).getAttribute('aria-checked'),'false');
       assert.equal(await image.getAttribute('aria-checked'),'false');
       await popup.reload();assert.equal(await image.getAttribute('aria-checked'),'false');
-      assert.deepEqual(await popup.evaluate(()=>chrome.storage.local.get(null)),{directCopy:false,batchDownload:true,videoDownload:true,imagesFirst:true,hideGrokExplain:true,hideImageEdit:false,hidePremium:false});
+      assert.deepEqual(await popup.evaluate(()=>chrome.storage.local.get(null)),{directCopy:false,batchDownload:true,videoDownload:true,imagesFirst:true,imageCount:true,imageBadge:true,hideGrokExplain:true,hideImageEdit:false,hidePremium:false});
     });
     await t.test('タブが遅れて描画されてもリロードせず一度だけ選ぶ',async()=>{
       await prefs({imagesFirst:true});const before=documents;

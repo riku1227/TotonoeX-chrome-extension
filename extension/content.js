@@ -9,12 +9,14 @@
   const states = new Set();
   const downloadStates = new Set();
   const videoDownloadStates = new Set();
+  const imageCountStates = new Set();
+  const imageBadgeStates = new Set();
   const videoStore = new Map();
   const MAX_VIDEO_TWEETS = 600;
   const byHost = new WeakMap();
   let scheduled = false;
-  const defaults = {directCopy: true, batchDownload: true, videoDownload: true, imagesFirst: true, hidePremium: true, hideGrokExplain: true, hideImageEdit: true};
-  let settings = {directCopy: false, batchDownload: false, videoDownload: false, imagesFirst: false, hidePremium: false, hideGrokExplain: false, hideImageEdit: false};
+  const defaults = {directCopy: true, batchDownload: true, videoDownload: true, imagesFirst: true, imageCount: true, imageBadge: true, hidePremium: true, hideGrokExplain: true, hideImageEdit: true};
+  let settings = {directCopy: false, batchDownload: false, videoDownload: false, imagesFirst: false, imageCount: false, imageBadge: false, hidePremium: false, hideGrokExplain: false, hideImageEdit: false};
   let settingsReady = false;
   // 初期URLの明示指定は、設定読込み中に動画へ戻した場合も尊重する。
   let lastMediaPath = new URL(location.href).searchParams.has('filter') ? location.pathname : null;
@@ -134,19 +136,26 @@
     }
   }
 
-  function postUrl(article) {
+  function postTimeLink(article) {
     const header = article.querySelector('[data-testid="User-Name"]');
     if (!header) return null;
-    const links = [...header.querySelectorAll('a[href]')].filter(a => a.querySelector('time'));
-    if (links.length === 1) return normalizePostUrl(links[0].getAttribute('href'));
+    const links = [...header.querySelectorAll('a[href]')].filter(a =>
+      a.querySelector('time') && a.closest(ARTICLE) === article && !inQuoteCard(a, article) &&
+      normalizePostUrl(a.getAttribute('href')));
+    if (links.length === 1) return links[0];
     if (links.length > 1) return null;
     // 投稿詳細画面のメイン投稿は日時リンクがUser-Nameの外にある。現在ページの投稿URLと一致する1件だけ採用する。
     const pagePostUrl = normalizePostUrl(location.pathname);
     if (!pagePostUrl) return null;
     const focalLinks = [...article.querySelectorAll('a[href]')].filter(a =>
-      a.querySelector('time') && a.closest(ARTICLE) === article && !a.closest('[data-testid="User-Name"]') &&
-      normalizePostUrl(a.getAttribute('href')) === pagePostUrl);
-    return focalLinks.length === 1 ? pagePostUrl : null;
+      a.querySelector('time') && a.closest(ARTICLE) === article && !inQuoteCard(a, article) &&
+      !a.closest('[data-testid="User-Name"]') && normalizePostUrl(a.getAttribute('href')) === pagePostUrl);
+    return focalLinks.length === 1 ? focalLinks[0] : null;
+  }
+
+  function postUrl(article) {
+    const link = postTimeLink(article);
+    return link ? normalizePostUrl(link.getAttribute('href')) : null;
   }
 
   function shareButton(article) {
@@ -171,6 +180,19 @@
 
   function videoDownloadSupported() {
     return settingsReady && settings.videoDownload && location.origin === 'https://x.com';
+  }
+
+  function imageCountSupported() {
+    return settingsReady && settings.imageCount && location.origin === 'https://x.com';
+  }
+
+  function imageBadgeSupported() {
+    return settingsReady && settings.imageBadge && location.origin === 'https://x.com';
+  }
+
+  function formatImageCount(count) {
+    if (count === 1) return chrome.i18n.getMessage('imageCountSingle') || '・1枚';
+    return chrome.i18n.getMessage('imageCountLabel', [String(count)]) || `・${count}枚`;
   }
 
   function validVideoUrl(raw) {
@@ -237,6 +259,29 @@
     const carets = [...article.querySelectorAll('[data-testid="caret"]')].filter(caret =>
       caret.closest(ARTICLE) === article && !inQuoteCard(caret, article));
     return carets.length === 1 ? carets[0] : null;
+  }
+
+  function isPostImageElement(img) {
+    try {
+      const url = new URL(img.getAttribute('src'), location.origin);
+      if (url.protocol !== 'https:' || url.hostname !== 'pbs.twimg.com' || url.username || url.password) return false;
+      return /^\/media\/([A-Za-z0-9_-]+)(?:\.([A-Za-z0-9]+))?$/.test(url.pathname);
+    } catch {
+      return false;
+    }
+  }
+
+  function postPhotoElements(article) {
+    const photos = [];
+    for (const photo of article.querySelectorAll('[data-testid="tweetPhoto"]')) {
+      if (photo.closest(ARTICLE) !== article || inQuoteCard(photo, article)) continue;
+      if (photo.closest('[data-testid="videoPlayer"]')) continue;
+      const hasPhoto = [...photo.querySelectorAll('img[src]')].some(isPostImageElement);
+      const hasVideo = !!photo.querySelector('[data-testid="videoPlayer"], video');
+      if (!hasPhoto && !hasVideo) continue;
+      photos.push(photo);
+    }
+    return photos;
   }
 
   function postImages(article) {
@@ -547,6 +592,66 @@
     videoDownloadStates.delete(state);
   }
 
+  function mountImageCount(article, timeLink, count) {
+    const host = document.createElement('span');
+    host.setAttribute('data-x-image-count', '');
+    host.lang = uiLocale;
+    host.style.cssText = 'display:inline-flex!important;align-items:center!important;margin-left:4px!important;white-space:nowrap!important;flex-shrink:0!important;';
+    const computed = getComputedStyle(timeLink);
+    host.style.color = computed.color;
+    host.style.fontSize = computed.fontSize;
+    host.style.lineHeight = computed.lineHeight;
+    const shadow = host.attachShadow({mode: 'open'});
+    shadow.innerHTML = '<style>:host{font:inherit;color:inherit}.count{white-space:nowrap}</style><span class="count"></span>';
+    const label = shadow.querySelector('.count');
+    label.textContent = formatImageCount(count);
+    const state = {article, timeLink, host, label, count};
+    imageCountStates.add(state);
+    timeLink.after(host);
+  }
+
+  function unmountImageCount(state) {
+    state.host.remove();
+    imageCountStates.delete(state);
+  }
+
+  function mountImageBadge(article, photo, text) {
+    const host = document.createElement('span');
+    host.setAttribute('data-x-image-badge', '');
+    host.lang = uiLocale;
+    host.style.cssText = 'position:absolute!important;top:8px!important;right:8px!important;z-index:2!important;pointer-events:none!important;';
+    const shadow = host.attachShadow({mode: 'open'});
+    shadow.innerHTML = `<style>
+      :host{display:inline-flex;pointer-events:none}
+      .badge{display:inline-flex;align-items:center;justify-content:center;padding:3px 7px;border-radius:9999px;
+        background:rgba(15,20,25,.75);color:#fff;font:700 12px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+        font-variant-numeric:tabular-nums;backdrop-filter:blur(4px);letter-spacing:.02em;user-select:none}
+    </style><span class="badge"></span>`;
+    const label = shadow.querySelector('.badge');
+    label.textContent = text;
+    let adjustedPosition = false;
+    let oldPosition = '';
+    let oldPriority = '';
+    if (getComputedStyle(photo).position === 'static') {
+      oldPosition = photo.style.getPropertyValue('position');
+      oldPriority = photo.style.getPropertyPriority('position');
+      photo.style.setProperty('position', 'relative');
+      adjustedPosition = true;
+    }
+    const state = {article, photo, host, label, text, adjustedPosition, oldPosition, oldPriority};
+    imageBadgeStates.add(state);
+    photo.append(host);
+  }
+
+  function unmountImageBadge(state) {
+    state.host.remove();
+    if (state.adjustedPosition && state.photo.isConnected && state.photo.style.getPropertyValue('position') === 'relative') {
+      if (state.oldPosition) state.photo.style.setProperty('position', state.oldPosition, state.oldPriority);
+      else state.photo.style.removeProperty('position');
+    }
+    imageBadgeStates.delete(state);
+  }
+
   function sync() {
     scheduled = false;
     if (settingsReady) {
@@ -603,6 +708,58 @@
         if (!postVideos(article).length) continue;
         const caret = caretButton(article);
         if (caret && !existingVideoCarets.has(caret)) mountVideoDownload(article, caret);
+      }
+    }
+    const countActive = imageCountSupported();
+    const badgeActive = imageBadgeSupported();
+    const articlePhotos = new Map();
+    if (countActive || badgeActive) {
+      for (const article of document.querySelectorAll(ARTICLE)) {
+        const photos = postPhotoElements(article);
+        if (photos.length >= 1) articlePhotos.set(article, photos);
+      }
+    }
+    for (const state of imageCountStates) {
+      const photos = articlePhotos.get(state.article);
+      if (!countActive || !state.article.isConnected || !state.timeLink.isConnected || !state.host.isConnected ||
+        !photos || postTimeLink(state.article) !== state.timeLink) {
+        unmountImageCount(state);
+      } else if (state.count !== photos.length) {
+        state.count = photos.length;
+        state.label.textContent = formatImageCount(photos.length);
+      }
+    }
+    if (countActive) {
+      const existingTimeLinks = new Set([...imageCountStates].map(state => state.timeLink));
+      for (const [article, photos] of articlePhotos) {
+        const timeLink = postTimeLink(article);
+        if (timeLink && !existingTimeLinks.has(timeLink)) mountImageCount(article, timeLink, photos.length);
+      }
+    }
+    const desiredBadges = new Map();
+    if (badgeActive) {
+      for (const [article, photos] of articlePhotos) {
+        if (photos.length < 2) continue;
+        const total = photos.length;
+        photos.forEach((photo, index) => {
+          desiredBadges.set(photo, {article, text: `${index + 1}/${total}`});
+        });
+      }
+    }
+    for (const state of imageBadgeStates) {
+      const desired = desiredBadges.get(state.photo);
+      if (!badgeActive || !state.article.isConnected || !state.photo.isConnected || !state.host.isConnected ||
+        !desired || desired.article !== state.article) {
+        unmountImageBadge(state);
+      } else if (state.text !== desired.text) {
+        state.text = desired.text;
+        state.label.textContent = desired.text;
+      }
+    }
+    if (badgeActive) {
+      const existingPhotos = new Set([...imageBadgeStates].map(state => state.photo));
+      for (const [photo, {article, text}] of desiredBadges) {
+        if (!existingPhotos.has(photo)) mountImageBadge(article, photo, text);
       }
     }
   }

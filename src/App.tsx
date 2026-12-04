@@ -2,13 +2,15 @@ import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Page, Columns, Card, List, CheckRow, Notice, Button, Text, Section, Stack } from './kit';
 import { t, uiLocale } from './i18n';
 
-type Settings = {directCopy: boolean; batchDownload: boolean; videoDownload: boolean; imagesFirst: boolean; hidePremium: boolean; hideGrokExplain: boolean; hideImageEdit: boolean};
-const defaults: Settings = {directCopy: true, batchDownload: true, videoDownload: true, imagesFirst: true, hidePremium: true, hideGrokExplain: true, hideImageEdit: true};
+type Settings = {directCopy: boolean; batchDownload: boolean; videoDownload: boolean; imagesFirst: boolean; imageCount: boolean; imageBadge: boolean; hidePremium: boolean; hideGrokExplain: boolean; hideImageEdit: boolean};
+const defaults: Settings = {directCopy: true, batchDownload: true, videoDownload: true, imagesFirst: true, imageCount: true, imageBadge: true, hidePremium: true, hideGrokExplain: true, hideImageEdit: true};
 const normalize = (values: Partial<Settings>): Settings => ({
   directCopy: typeof values.directCopy === 'boolean' ? values.directCopy : true,
   batchDownload: typeof values.batchDownload === 'boolean' ? values.batchDownload : true,
   videoDownload: typeof values.videoDownload === 'boolean' ? values.videoDownload : true,
   imagesFirst: typeof values.imagesFirst === 'boolean' ? values.imagesFirst : true,
+  imageCount: typeof values.imageCount === 'boolean' ? values.imageCount : true,
+  imageBadge: typeof values.imageBadge === 'boolean' ? values.imageBadge : true,
   hidePremium: typeof values.hidePremium === 'boolean' ? values.hidePremium : true,
   hideGrokExplain: typeof values.hideGrokExplain === 'boolean' ? values.hideGrokExplain : true,
   hideImageEdit: typeof values.hideImageEdit === 'boolean' ? values.hideImageEdit : true,
@@ -64,7 +66,7 @@ export function App() {
   const row = (key: keyof Settings) =>
     <CheckRow key={key} title={t(`${key}Title`)} meta={t(`${key}Description`)} checked={settings[key]} onChange={next => void change(key, next)} />;
   const rows: Record<Category, ReactNode[]> = {
-    basic: [row('directCopy'), row('batchDownload'), row('videoDownload'), row('imagesFirst')],
+    basic: [row('directCopy'), row('batchDownload'), row('videoDownload'), row('imagesFirst'), row('imageCount'), row('imageBadge')],
     grok: [row('hideGrokExplain'), row('hideImageEdit')],
     premium: [row('hidePremium')],
   };

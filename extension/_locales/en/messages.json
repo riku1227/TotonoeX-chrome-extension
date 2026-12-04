@@ -44,6 +44,29 @@
   "imagesFirstDescription": {
     "message": "Select images by default when opening a profile's Media tab."
   },
+  "imageCountTitle": {
+    "message": "Show image count"
+  },
+  "imageCountDescription": {
+    "message": "Show the total number of images (e.g. · 8 photos) next to the timestamp on image posts."
+  },
+  "imageCountSingle": {
+    "message": "· 1 photo"
+  },
+  "imageCountLabel": {
+    "message": "· $COUNT$ photos",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "imageBadgeTitle": {
+    "message": "Show image number badges"
+  },
+  "imageBadgeDescription": {
+    "message": "Show a badge (e.g. 1/8) at the top right of each image on multi-image posts."
+  },
   "hideGrokExplainTitle": {
     "message": "Hide Grok on posts"
   },

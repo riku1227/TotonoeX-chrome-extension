@@ -33,7 +33,7 @@ for(const browserLanguage of ['ja','en'])test(`${browserLanguage}の実action po
    cdp.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify({id,method,params})}).catch(reject);
   });
   const response=await request('Runtime.evaluate',{expression:`(async()=>{
-   for(let i=0;i<100&&document.querySelectorAll('[role="checkbox"]').length!==7;i++)await new Promise(r=>setTimeout(r,20));
+   for(let i=0;i<100&&document.querySelectorAll('[role="checkbox"]').length!==9;i++)await new Promise(r=>setTimeout(r,20));
    await document.fonts.ready;await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
    return {width:innerWidth,height:innerHeight,bodyWidth:document.body.getBoundingClientRect().width,
     bodyHeight:document.body.getBoundingClientRect().height,scrollHeight:document.querySelector('.k-app').scrollHeight,rows:[...document.querySelectorAll('[role="checkbox"]')].map(e=>{
@@ -46,7 +46,7 @@ for(const browserLanguage of ['ja','en'])test(`${browserLanguage}の実action po
   const shot=await request('Page.captureScreenshot');
   await writeFile(output+'/settings.png',Buffer.from(shot.data,'base64'));
   assert.ok(metrics.width>=360&&metrics.width<=400,`実ポップアップの横幅: ${metrics.width}px`);
-  assert.equal(metrics.rows.length,7);
+  assert.equal(metrics.rows.length,9);
   assert.ok(metrics.height<=600,`ポップアップのウィンドウの高さ: ${metrics.height}px`);
   for(const row of metrics.rows){
    assert.ok(row.width>=280,'設定の説明が極端に折り返されない');

@@ -43,9 +43,9 @@ for(const [browserLanguage,language,basic,copyTitle,copyIdle,copySuccess,copyErr
   const actual=await popup.evaluate(()=>chrome.i18n.getUILanguage());
   assert.equal(actual.split('-')[0],browserLanguage.split('-')[0],'Chromeの実UIロケールを使う');
   await popup.getByRole('heading',{name:basic,exact:true}).waitFor({timeout:2500});
-  assert.equal(await popup.getByRole('checkbox').count(),7);
+  assert.equal(await popup.getByRole('checkbox').count(),9);
   const messages=JSON.parse(await readFile(`extension/_locales/${language}/messages.json`,'utf8'));
-  for(const key of ['directCopy','batchDownload','videoDownload','imagesFirst','hideGrokExplain','hideImageEdit','hidePremium']){
+  for(const key of ['directCopy','batchDownload','videoDownload','imagesFirst','imageCount','imageBadge','hideGrokExplain','hideImageEdit','hidePremium']){
    assert.equal(await popup.getByText(messages[key+'Title'].message,{exact:true}).count(),1);
    assert.equal(await popup.getByText(messages[key+'Description'].message,{exact:true}).count(),1);
   }
