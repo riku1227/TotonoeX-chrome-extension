@@ -13,6 +13,7 @@ for (const [source, target] of [
   ['extension/manifest.json','manifest.json'],
   ['extension/background.js','background.js'],
   ['extension/dom-signals.js','dom-signals.js'],
+  ['extension/video-hook.js','video-hook.js'],
   ['extension/content.js','content.js'],
   ['extension/premium.js','premium.js'],
   ['extension/post-tools.js','post-tools.js'],

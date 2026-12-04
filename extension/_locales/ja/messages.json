@@ -32,6 +32,12 @@
   "batchDownloadDescription": {
     "message": "画像付きポストの右上に、すべての画像をまとめて保存するボタンを追加します。"
   },
+  "videoDownloadTitle": {
+    "message": "動画をダウンロード"
+  },
+  "videoDownloadDescription": {
+    "message": "動画・GIF付きポストの右上に、最高画質で保存するボタンを追加します。"
+  },
   "imagesFirstTitle": {
     "message": "メディアの既定を画像に"
   },
@@ -84,6 +90,15 @@
     "message": "ダウンロードを開始しました"
   },
   "downloadError": {
+    "message": "ダウンロードできませんでした。もう一度お試しください"
+  },
+  "videoDownloadIdle": {
+    "message": "動画をダウンロード"
+  },
+  "videoDownloadSuccess": {
+    "message": "ダウンロードを開始しました"
+  },
+  "videoDownloadError": {
     "message": "ダウンロードできませんでした。もう一度お試しください"
   }
 }

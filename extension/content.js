@@ -4,13 +4,17 @@
   const uiLocale = chrome.i18n.getMessage('uiLocale');
   const copyText = {idle: chrome.i18n.getMessage('copyIdle'), success: chrome.i18n.getMessage('copySuccess'), error: chrome.i18n.getMessage('copyError')};
   const downloadText = {idle: chrome.i18n.getMessage('downloadIdle'), success: chrome.i18n.getMessage('downloadSuccess'), error: chrome.i18n.getMessage('downloadError')};
+  const videoDownloadText = {idle: chrome.i18n.getMessage('videoDownloadIdle'), success: chrome.i18n.getMessage('videoDownloadSuccess'), error: chrome.i18n.getMessage('videoDownloadError')};
   const ARTICLE = 'article[data-testid="tweet"]';
   const states = new Set();
   const downloadStates = new Set();
+  const videoDownloadStates = new Set();
+  const videoStore = new Map();
+  const MAX_VIDEO_TWEETS = 600;
   const byHost = new WeakMap();
   let scheduled = false;
-  const defaults = {directCopy: true, batchDownload: true, imagesFirst: true, hidePremium: true, hideGrokExplain: true, hideImageEdit: true};
-  let settings = {directCopy: false, batchDownload: false, imagesFirst: false, hidePremium: false, hideGrokExplain: false, hideImageEdit: false};
+  const defaults = {directCopy: true, batchDownload: true, videoDownload: true, imagesFirst: true, hidePremium: true, hideGrokExplain: true, hideImageEdit: true};
+  let settings = {directCopy: false, batchDownload: false, videoDownload: false, imagesFirst: false, hidePremium: false, hideGrokExplain: false, hideImageEdit: false};
   let settingsReady = false;
   // 初期URLの明示指定は、設定読込み中に動画へ戻した場合も尊重する。
   let lastMediaPath = new URL(location.href).searchParams.has('filter') ? location.pathname : null;
@@ -165,6 +169,63 @@
     return settingsReady && settings.batchDownload && location.origin === 'https://x.com';
   }
 
+  function videoDownloadSupported() {
+    return settingsReady && settings.videoDownload && location.origin === 'https://x.com';
+  }
+
+  function validVideoUrl(raw) {
+    if (typeof raw !== 'string') return null;
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== 'https:' || url.hostname !== 'video.twimg.com' || url.username || url.password) return null;
+      if (/^\/(?:amplify_video|ext_tw_video)\/[0-9]+\/(?:pu\/)?vid\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.mp4$/.test(url.pathname)) {
+        return url.href;
+      }
+      if (/^\/tweet_video\/[A-Za-z0-9_-]+\.mp4$/.test(url.pathname)) return url.href;
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function storeCapturedVideos(rawDetail) {
+    if (typeof rawDetail !== 'string') return;
+    let entries;
+    try {
+      entries = JSON.parse(rawDetail);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(entries)) return;
+    let changed = false;
+    for (const entry of entries.slice(0, 100)) {
+      if (!entry || typeof entry.statusId !== 'string' || !/^[0-9]+$/.test(entry.statusId) || !Array.isArray(entry.items)) continue;
+      const items = [];
+      const seen = new Set();
+      for (const item of entry.items.slice(0, 16)) {
+        const url = validVideoUrl(item?.url);
+        if (!url || seen.has(url)) continue;
+        seen.add(url);
+        const mediaId = typeof item?.mediaId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(item.mediaId) ? item.mediaId : 'video';
+        items.push({url, mediaId});
+      }
+      if (!items.length) continue;
+      videoStore.delete(entry.statusId);
+      videoStore.set(entry.statusId, items);
+      while (videoStore.size > MAX_VIDEO_TWEETS) {
+        const oldest = videoStore.keys().next().value;
+        videoStore.delete(oldest);
+      }
+      changed = true;
+    }
+    if (changed) schedule();
+  }
+
+  document.addEventListener('totonoex:videos', event => {
+    storeCapturedVideos(event?.detail);
+  });
+  document.dispatchEvent(new CustomEvent('totonoex:videos-sync'));
+
   function inQuoteCard(element, article) {
     for (let node = element.parentElement; node && node !== article; node = node.parentElement) {
       if (node.getAttribute('role') === 'link' && node.querySelector('[data-testid="User-Name"]')) return true;
@@ -205,6 +266,33 @@
     return raw.map((item, index) => ({
       url: item.url,
       filename: statusMatch ? `${statusMatch[1]}_${statusMatch[2]}_${index + 1}.${item.ext}` : `${item.mediaId}.${item.ext}`,
+    }));
+  }
+
+  function postVideos(article) {
+    const status = postUrl(article);
+    const statusMatch = status ? /^https:\/\/x\.com\/([A-Za-z0-9_]{1,15})\/status\/([0-9]+)$/.exec(status) : null;
+    let raw = statusMatch ? (videoStore.get(statusMatch[2]) || []) : [];
+    if (!raw.length) {
+      const seen = new Set();
+      const domFallback = [];
+      for (const video of article.querySelectorAll('video')) {
+        if (video.closest(ARTICLE) !== article || inQuoteCard(video, article)) continue;
+        const src = video.getAttribute('src') || video.querySelector('source[src]')?.getAttribute('src');
+        const url = validVideoUrl(src);
+        if (!url || seen.has(url)) continue;
+        seen.add(url);
+        const match = /\/([A-Za-z0-9_-]+)\.mp4(?:$|\?)/.exec(url);
+        domFallback.push({url, mediaId: match ? match[1] : 'video'});
+      }
+      raw = domFallback;
+    }
+    if (!raw.length) return [];
+    return raw.map((item, index) => ({
+      url: item.url,
+      filename: statusMatch
+        ? (raw.length === 1 ? `${statusMatch[1]}_${statusMatch[2]}.mp4` : `${statusMatch[1]}_${statusMatch[2]}_${index + 1}.mp4`)
+        : `${item.mediaId}.mp4`,
     }));
   }
 
@@ -263,6 +351,31 @@
       state.busy = false;
       state.button.disabled = false;
       state.resetTimer = setTimeout(() => showState(state, downloadText.idle, 'idle'), 2000);
+    }
+  }
+
+  async function downloadVideos(state) {
+    if (state.busy) return;
+    clearTimeout(state.resetTimer);
+    const items = videoDownloadSupported() && state.host.isConnected && state.caret.isConnected &&
+      caretButton(state.article) === state.caret ? postVideos(state.article) : [];
+    if (!items.length) {
+      showState(state, videoDownloadText.error, 'error');
+      schedule();
+      return;
+    }
+    state.busy = true;
+    state.button.disabled = true;
+    try {
+      const result = await chrome.runtime.sendMessage({type: 'downloadVideos', items});
+      if (result?.ok) showState(state, videoDownloadText.success, 'success');
+      else showState(state, videoDownloadText.error, 'error');
+    } catch {
+      showState(state, videoDownloadText.error, 'error');
+    } finally {
+      state.busy = false;
+      state.button.disabled = false;
+      state.resetTimer = setTimeout(() => showState(state, videoDownloadText.idle, 'idle'), 2000);
     }
   }
 
@@ -391,6 +504,49 @@
     downloadStates.delete(state);
   }
 
+  function mountVideoDownload(article, caret) {
+    const host = document.createElement('span');
+    host.setAttribute('data-x-video-download', '');
+    host.lang = uiLocale;
+    host.style.cssText = 'display:inline-flex!important;align-items:center!important;vertical-align:middle!important;';
+    host.style.color = getComputedStyle(caret.querySelector('svg') || caret).color;
+    const shadow = host.attachShadow({mode: 'open'});
+    // 固定のUIのみ。投稿本文やURLをHTMLへ展開しない。
+    shadow.innerHTML = `<style>
+      :host{font:inherit;color:inherit}
+      button{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;
+        box-sizing:border-box;padding:7px;border:0;border-radius:50%;background:transparent;
+        color:inherit;cursor:pointer;touch-action:manipulation}
+      button:hover{color:#1d9bf0;background:rgba(29,155,240,.12)}
+      button:focus-visible{outline:2px solid #1d9bf0;outline-offset:2px}
+      button:disabled{cursor:wait;opacity:.6}
+      svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+      .success,.error{display:none}
+      button[data-state="success"]{color:#00a36c}
+      button[data-state="error"]{color:#f45d6e}
+      button[data-state="success"] .download,button[data-state="error"] .download{display:none}
+      button[data-state="success"] .success,button[data-state="error"] .error{display:block}
+      .live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    </style><button type="button" data-state="idle">
+      <svg class="download" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 4v16M17 4v16"/><path d="M12 8v8m0 0-2.5-2.5M12 16l2.5-2.5"/></svg>
+      <svg class="success" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+      <svg class="error" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v8m0 3v1"/></svg>
+    </button><span class="live" role="status" aria-live="polite"></span>`;
+    const state = {article, caret, host, button: shadow.querySelector('button'),
+      live: shadow.querySelector('.live'), busy: false, resetTimer: null, activate: downloadVideos};
+    showState(state, videoDownloadText.idle, 'idle');
+    byHost.set(host, state);
+    videoDownloadStates.add(state);
+    caret.before(host);
+  }
+
+  function unmountVideoDownload(state) {
+    clearTimeout(state.resetTimer);
+    state.host.remove();
+    byHost.delete(state.host);
+    videoDownloadStates.delete(state);
+  }
+
   function sync() {
     scheduled = false;
     if (settingsReady) {
@@ -432,6 +588,21 @@
         if (!postImages(article).length) continue;
         const caret = caretButton(article);
         if (caret && !existingCarets.has(caret)) mountDownload(article, caret);
+      }
+    }
+    const videoDlActive = videoDownloadSupported();
+    for (const state of videoDownloadStates) {
+      if (!videoDlActive || !state.article.isConnected || !state.caret.isConnected || !state.host.isConnected ||
+        !postVideos(state.article).length || caretButton(state.article) !== state.caret) {
+        unmountVideoDownload(state);
+      }
+    }
+    if (videoDlActive) {
+      const existingVideoCarets = new Set([...videoDownloadStates].map(state => state.caret));
+      for (const article of document.querySelectorAll(ARTICLE)) {
+        if (!postVideos(article).length) continue;
+        const caret = caretButton(article);
+        if (caret && !existingVideoCarets.has(caret)) mountVideoDownload(article, caret);
       }
     }
   }

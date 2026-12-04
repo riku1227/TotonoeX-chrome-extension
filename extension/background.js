@@ -12,6 +12,20 @@
     }
   }
 
+  function validVideoUrl(raw) {
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== 'https:' || url.hostname !== 'video.twimg.com' || url.username || url.password) return null;
+      if (/^\/(?:amplify_video|ext_tw_video)\/[0-9]+\/(?:pu\/)?vid\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.mp4$/.test(url.pathname)) {
+        return url.href;
+      }
+      if (/^\/tweet_video\/[A-Za-z0-9_-]+\.mp4$/.test(url.pathname)) return url.href;
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   function safeFilename(raw) {
     if (typeof raw !== 'string') return undefined;
     const cleaned = raw.replace(/[^A-Za-z0-9_.-]/g, '');
@@ -20,7 +34,9 @@
   }
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!message || message.type !== 'downloadImages' || !Array.isArray(message.items)) return;
+    const validator = message?.type === 'downloadImages' ? validMediaUrl :
+      message?.type === 'downloadVideos' ? validVideoUrl : null;
+    if (!validator || !Array.isArray(message.items)) return;
     if (!sender.tab?.url) { sendResponse({ok: false}); return; }
     try {
       if (new URL(sender.tab.url).origin !== 'https://x.com') { sendResponse({ok: false}); return; }
@@ -31,7 +47,7 @@
     const items = [];
     const seen = new Set();
     for (const item of message.items.slice(0, 16)) {
-      const url = validMediaUrl(item?.url);
+      const url = validator(item?.url);
       if (!url || seen.has(url)) continue;
       seen.add(url);
       items.push({url, filename: safeFilename(item?.filename)});
