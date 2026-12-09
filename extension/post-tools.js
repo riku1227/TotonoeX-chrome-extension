@@ -6,8 +6,13 @@ const xTweakPostUI = (() => {
 
   function isComposer(element) {
     if (element.closest('form, [data-testid="GrokDrawer"]')) return true;
+    // メディアビューアー内の返信欄は投稿作成画面として保護する。
+    if (element.closest('[data-testid="inline_reply_offscreen"]')) return true;
     const dialog = element.closest('[role="dialog"], dialog');
-    return !!dialog?.querySelector(composer);
+    if (!dialog) return false;
+    // 画像ビューアーは返信欄を内包するが、画像・投稿パネルは投稿作成画面ではない。
+    if (dialog.querySelector('[data-testid="swipe-to-dismiss"]')) return false;
+    return !!dialog.querySelector(composer);
   }
 
   function imageContext(element) {

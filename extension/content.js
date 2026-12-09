@@ -5,10 +5,12 @@
   const copyText = {idle: chrome.i18n.getMessage('copyIdle'), success: chrome.i18n.getMessage('copySuccess'), error: chrome.i18n.getMessage('copyError')};
   const downloadText = {idle: chrome.i18n.getMessage('downloadIdle'), success: chrome.i18n.getMessage('downloadSuccess'), error: chrome.i18n.getMessage('downloadError')};
   const videoDownloadText = {idle: chrome.i18n.getMessage('videoDownloadIdle'), success: chrome.i18n.getMessage('videoDownloadSuccess'), error: chrome.i18n.getMessage('videoDownloadError')};
+  const openPostLabel = chrome.i18n.getMessage('openPostIdle');
   const ARTICLE = 'article[data-testid="tweet"]';
   const states = new Set();
   const downloadStates = new Set();
   const videoDownloadStates = new Set();
+  const openPostStates = new Set();
   const imageCountStates = new Set();
   const imageBadgeStates = new Set();
   const videoStore = new Map();
@@ -129,8 +131,10 @@
     try {
       const url = new URL(href, location.origin);
       if (url.origin !== 'https://x.com' || url.username || url.password) return null;
-      if (!/^\/[A-Za-z0-9_]{1,15}\/status\/[0-9]+$/.test(url.pathname)) return null;
-      return `https://x.com${url.pathname}`;
+      // 画像・動画ビューアーの /photo/<n>・/video/<n> も投稿URLへ正規化する。
+      const match = /^(\/[A-Za-z0-9_]{1,15}\/status\/[0-9]+)(?:\/(?:photo|video)\/[0-9]+)?\/?$/.exec(url.pathname);
+      if (!match) return null;
+      return `https://x.com${match[1]}`;
     } catch {
       return null;
     }
@@ -284,26 +288,65 @@
     return photos;
   }
 
-  function postImages(article) {
+  function imageItemFromImg(img) {
+    try {
+      const url = new URL(img.getAttribute('src'), location.origin);
+      if (url.protocol !== 'https:' || url.hostname !== 'pbs.twimg.com' || url.username || url.password) return null;
+      const match = /^\/media\/([A-Za-z0-9_-]+)(?:\.([A-Za-z0-9]+))?$/.exec(url.pathname);
+      if (!match) return null;
+      const rawExt = url.searchParams.get('format') || match[2] || 'jpg';
+      const ext = /^[a-z0-9]{2,5}$/i.test(rawExt) ? rawExt.toLowerCase() : 'jpg';
+      url.searchParams.set('name', 'orig');
+      return {url: url.href, mediaId: match[1], ext};
+    } catch {
+      return null;
+    }
+  }
+
+  function imagesFromArticle(article) {
     const raw = [];
     const seen = new Set();
     for (const img of article.querySelectorAll('[data-testid="tweetPhoto"] img[src]')) {
       if (img.closest(ARTICLE) !== article || inQuoteCard(img, article) || img.closest('[data-testid="videoPlayer"]')) continue;
-      try {
-        const url = new URL(img.getAttribute('src'), location.origin);
-        if (url.protocol !== 'https:' || url.hostname !== 'pbs.twimg.com' || url.username || url.password) continue;
-        const match = /^\/media\/([A-Za-z0-9_-]+)(?:\.([A-Za-z0-9]+))?$/.exec(url.pathname);
-        if (!match) continue;
-        const mediaId = match[1];
-        const rawExt = url.searchParams.get('format') || match[2] || 'jpg';
-        const ext = /^[a-z0-9]{2,5}$/i.test(rawExt) ? rawExt.toLowerCase() : 'jpg';
-        url.searchParams.set('name', 'orig');
-        if (seen.has(url.href)) continue;
-        seen.add(url.href);
-        raw.push({url: url.href, mediaId, ext});
-      } catch {
-        continue;
+      const item = imageItemFromImg(img);
+      if (!item || seen.has(item.url)) continue;
+      seen.add(item.url);
+      raw.push(item);
+    }
+    return raw;
+  }
+
+  function viewerImages(article) {
+    const viewer = article.closest('[role="dialog"]')?.querySelector('[data-testid="swipe-to-dismiss"]');
+    if (!viewer) return [];
+    const raw = [];
+    const seen = new Set();
+    for (const img of viewer.querySelectorAll('img[src]')) {
+      if (!isPostImageElement(img)) continue;
+      const item = imageItemFromImg(img);
+      if (!item || seen.has(item.url)) continue;
+      seen.add(item.url);
+      raw.push(item);
+    }
+    return raw;
+  }
+
+  function postImages(article) {
+    let raw = imagesFromArticle(article);
+    if (!raw.length) {
+      // メディアビューアーの投稿パネルは画像をarticle内に持たない。
+      // 同じ投稿URLを持つ背後のarticleから全画像を取得する。
+      const dialog = article.closest('[role="dialog"]');
+      if (!dialog?.querySelector('[data-testid="swipe-to-dismiss"]')) return [];
+      const status = postUrl(article);
+      if (status) {
+        for (const other of document.querySelectorAll(ARTICLE)) {
+          if (other === article || !other.querySelector('[data-testid="tweetPhoto"]') || postUrl(other) !== status) continue;
+          raw = imagesFromArticle(other);
+          if (raw.length) break;
+        }
       }
+      if (!raw.length) raw = viewerImages(article);
     }
     if (!raw.length) return [];
     const status = postUrl(article);
@@ -592,6 +635,89 @@
     videoDownloadStates.delete(state);
   }
 
+  function viewerHideButton() {
+    const found = new Set();
+    for (const dialog of document.querySelectorAll('[role="dialog"]')) {
+      if (!dialog.querySelector('[data-testid="swipe-to-dismiss"]')) continue;
+      for (const button of dialog.querySelectorAll('button, [role="button"]')) {
+        if (button.closest(ARTICLE)) continue;
+        if (!xTweakDomSignals.icon(button, 'collapse') && !xTweakDomSignals.icon(button, 'expand')) continue;
+        const rect = button.getBoundingClientRect();
+        if (rect.width && rect.height) found.add(button);
+      }
+    }
+    return found.size === 1 ? [...found][0] : null;
+  }
+
+  function viewerPostUrl(dialog) {
+    for (const article of dialog.querySelectorAll(ARTICLE)) {
+      if (article.closest('[role="dialog"]') !== dialog) continue;
+      const url = postUrl(article);
+      if (url) return url;
+    }
+    // 投稿パネルを閉じた後でも、現在のメディアURLから投稿URLを組み立てる。
+    return normalizePostUrl(location.pathname);
+  }
+
+  function positionOpenPost(state) {
+    if (!state.host.isConnected || !state.anchor.isConnected || !state.pane.isConnected) return;
+    // 挿入先の祖先で実際にabsoluteの基準になる要素から位置を決める（パネル再表示時にもずれない）。
+    const paneRect = (state.host.offsetParent || state.pane).getBoundingClientRect();
+    const anchorRect = state.anchor.getBoundingClientRect();
+    const left = Math.max(8, anchorRect.left - paneRect.left - 36 - 8);
+    const top = Math.max(8, anchorRect.top - paneRect.top);
+    state.host.style.left = `${left}px`;
+    state.host.style.top = `${top}px`;
+  }
+
+  function openPost(state) {
+    const url = state.host.isConnected && state.dialog.isConnected && state.anchor.isConnected
+      ? viewerPostUrl(state.dialog) : null;
+    if (url) location.assign(url);
+  }
+
+  function mountOpenPost(dialog, anchor) {
+    let pane = dialog;
+    for (let node = anchor.parentElement; node && node !== dialog; node = node.parentElement) {
+      if (node.querySelector('[data-testid="swipe-to-dismiss"]')) {
+        pane = node;
+        break;
+      }
+    }
+    const host = document.createElement('span');
+    host.setAttribute('data-x-open-post', '');
+    host.lang = uiLocale;
+    host.style.cssText = 'position:absolute!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;z-index:2!important;';
+    const shadow = host.attachShadow({mode: 'open'});
+    // 固定のUIのみ。投稿本文やURLをHTMLへ展開しない。
+    shadow.innerHTML = `<style>
+      :host{display:inline-flex}
+      button{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;
+        box-sizing:border-box;padding:8px;border:0;border-radius:50%;background:rgba(0,0,0,.75);
+        color:#fff;cursor:pointer;touch-action:manipulation;backdrop-filter:blur(4px)}
+      button:hover{background:rgba(39,44,48,.9)}
+      button:focus-visible{outline:2px solid #1d9bf0;outline-offset:2px}
+      svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+    </style><button type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3v4l4-4h7a2 2 0 0 0 2-2z"/><path d="M9 10h6m-3-3 3 3-3 3"/></svg>
+    </button>`;
+    const button = shadow.querySelector('button');
+    button.setAttribute('aria-label', openPostLabel);
+    button.title = openPostLabel;
+    const state = {dialog, anchor, pane, host, button, activate: openPost};
+    byHost.set(host, state);
+    openPostStates.add(state);
+    if (anchor.parentElement) anchor.parentElement.before(host);
+    else pane.append(host);
+    positionOpenPost(state);
+  }
+
+  function unmountOpenPost(state) {
+    state.host.remove();
+    byHost.delete(state.host);
+    openPostStates.delete(state);
+  }
+
   function mountImageCount(article, timeLink, count) {
     const host = document.createElement('span');
     host.setAttribute('data-x-image-count', '');
@@ -762,6 +888,21 @@
         if (!existingPhotos.has(photo)) mountImageBadge(article, photo, text);
       }
     }
+    const openActive = settingsReady && location.origin === 'https://x.com';
+    for (const state of openPostStates) {
+      if (!openActive || !state.dialog.isConnected || !state.anchor.isConnected || !state.host.isConnected ||
+        !state.pane.isConnected || viewerHideButton() !== state.anchor || !viewerPostUrl(state.dialog)) {
+        unmountOpenPost(state);
+      } else {
+        positionOpenPost(state);
+      }
+    }
+    if (openActive) {
+      const anchor = viewerHideButton();
+      const dialog = anchor?.closest('[role="dialog"]');
+      const existingAnchors = new Set([...openPostStates].map(state => state.anchor));
+      if (anchor && dialog && !existingAnchors.has(anchor) && viewerPostUrl(dialog)) mountOpenPost(dialog, anchor);
+    }
   }
 
   function schedule() {
@@ -783,6 +924,7 @@
     attributes: true, attributeFilter: ['href', 'src', 'role', 'title', 'aria-label', 'aria-haspopup', 'aria-selected', 'aria-expanded', 'data-testid', 'style', 'd', 'viewBox']});
   window.addEventListener('popstate', schedule);
   window.addEventListener('pageshow', schedule);
+  window.addEventListener('resize', schedule);
   // pushStateだけで遷移する画面も、DOMの更新を待たず検知する。
   window.navigation?.addEventListener('currententrychange', () => {
     if (lastMediaPath && location.pathname !== lastMediaPath) lastMediaPath = null;

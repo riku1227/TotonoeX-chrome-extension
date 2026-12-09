@@ -110,3 +110,14 @@
 - ブックマーク・プロフィール・いいね・検索の各投稿は、ホームと同じく `[data-testid="User-Name"]` 内に `<time>` 付きステータスリンク、操作欄に `reply` / `retweet` と `data-testid` なしの共有ボタンを1件ずつ持つ。
 - 投稿詳細ページのメイン投稿（focal tweet）は `[data-testid="User-Name"]` の外に `<time>` 付きステータスリンクがあり、そのパスは現在ページの `location.pathname` と一致する。
 - 対応：`supported()` の `/home` 限定を解除し、`postUrl()` で `User-Name` 内に日時リンクがない場合のみ `location.pathname` と一致する記事直下の `<time>` リンク（引用内の `User-Name` を除外）を1件だけ採用するようにした。実Xのホーム・ブックマーク・プロフィール・いいね・投稿詳細（メイン投稿＋返信）すべてで差し替えを確認した。
+
+## 2026-12-08：画像ビューアーの投稿パネルへのボタン追加とGrok非表示
+
+実X（`npm run dev` + CDP 経由、読み取りのみ）で `/<user>/status/<id>/photo/<n>` のメディアビューアーを確認した。アカウント・投稿本文・実URLは記録しない。
+
+- ビューアーは `[role="dialog"]` で、画像側に `[data-testid="swipe-to-dismiss"]` と `https://pbs.twimg.com/media/...` の `img`、右側に投稿パネル `article[data-testid="tweet"]` を持つ。パネルarticle内には `tweetPhoto` がなく、表示中の画像はビューアー側と背後のタイムラインarticle側にある。
+- パネルarticleの `<time>` リンクは `[data-testid="User-Name"]` の外にあり、現在ページの `/photo/<n>` を除いた投稿パスと一致する。従来は `/photo/<n>`・`/video/<n>` を投稿URLとして正規化せず、コピーもダウンロードも付かなかった。
+- パネルにも通常の操作欄（reply/retweet/like等と `data-testid` なしの共有ボタン）とcaretがあり、Grok説明ボタンも残っていた。ビューアー全体が返信欄を含むため、ダイアログ内にcomposerがあるだけで作成画面とみなすとパネルのGrokまで保護されてしまう。
+- 投稿パネルの表示/非表示ボタンは画像側の右上にあり、専用IDはない。観測した二重シェブロンのSVG（collapse/expand、viewBox `0 0 24 24`）と `[data-testid="swipe-to-dismiss"]` を持つダイアログという厳密な周辺構造でのみ識別できる。表示文言（aria-label）には依存しない。
+- 対応：投稿URL正規化で `/photo/<n>`・`/video/<n>` を除去し、パネルのダウンロードは同じ投稿URLを持つ背後のarticleの全画像を優先し、なければビューアー画像を使う。非表示ボタンの左隣に「ポストを開く」ボタンを置き、投稿URLへ移動する。Grok判定ではビューアー内の返信欄（`inline_reply_offscreen`）だけを作成画面として保護し、パネル自体は保護しない。
+- 実X確認：パネルへのコピー（`/photo/<n>` なしの投稿URL）・ダウンロード（caret直前）・Grok非表示・非表示ボタンの左隣の「ポストを開く」表示を確認した。投稿・いいね等の状態変更操作はしていない。
